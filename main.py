@@ -40,27 +40,29 @@ logging.basicConfig(
     level=logging.INFO
 )
 
-# Firebase Initialization (Supports Render Environment Variable & Local File)
+# Robust Firebase Initialization Fix
 if not firebase_admin._apps:
     firebase_json_env = os.getenv("FIREBASE_KEY_JSON")
-    if firebase_json_env:
-        try:
+    database_url = 'https://anstansnumberbot-default-rtdb.firebaseio.com/'
+    
+    try:
+        if firebase_json_env:
+            # Clean up potential escaped newlines or quotes if pasted raw in environment variables
+            if firebase_json_env.startswith("'") and firebase_json_env.endswith("'"):
+                firebase_json_env = firebase_json_env[1:-1]
+            
             cred_dict = json.loads(firebase_json_env)
             cred = credentials.Certificate(cred_dict)
-            firebase_admin.initialize_app(cred, {
-                'databaseURL': 'https://anstansnumberbot-default-rtdb.firebaseio.com/'
-            })
-            logging.info("Firebase Realtime Database connected successfully via environment variable.")
-        except Exception as e:
-            logging.error(f"Failed to initialize Firebase from environment variable: {e}")
-    elif os.path.exists(FIREBASE_KEY):
-        cred = credentials.Certificate(FIREBASE_KEY)
-        firebase_admin.initialize_app(cred, {
-            'databaseURL': 'https://anstansnumberbot-default-rtdb.firebaseio.com/'
-        })
-        logging.info("Firebase Realtime Database connected successfully from file.")
-    else:
-        logging.warning("⚠️ Firebase credentials not found! Running without persistent DB.")
+            firebase_admin.initialize_app(cred, {'databaseURL': database_url})
+            logging.info("Firebase Realtime Database connected successfully via FIREBASE_KEY_JSON environment variable.")
+        elif os.path.exists(FIREBASE_KEY):
+            cred = credentials.Certificate(FIREBASE_KEY)
+            firebase_admin.initialize_app(cred, {'databaseURL': database_url})
+            logging.info("Firebase Realtime Database connected successfully from local file.")
+        else:
+            logging.error("❌ CRITICAL: No Firebase credentials found via FIREBASE_KEY_JSON or file path!")
+    except Exception as e:
+        logging.error(f"Failed to initialize Firebase app: {e}")
 
 app = FastAPI(title="SMS OTP Router & Telegram Bot")
 telegram_app = ApplicationBuilder().token(BOT_TOKEN).build()
@@ -148,14 +150,12 @@ def find_user_by_phone(sms_text: str) -> tuple[str | None, str | None, dict | No
                     clean_assigned = re.sub(r'\D', '', assigned_phone)
                     clean_sms = re.sub(r'\D', '', sms_text)
                     
-                    # 1. Direct full match
                     if clean_assigned and (assigned_phone in sms_text or clean_assigned in clean_sms):
                         return str(user_id), assigned_phone, data
                     
-                    # 2. Masked format match (e.g., 251••••1599 or 963*****6843)
                     if len(clean_assigned) >= 8:
-                        prefix = clean_assigned[:3]  # e.g., 251 / 963
-                        suffix = clean_assigned[-4:] # e.g., 1599 / 6843
+                        prefix = clean_assigned[:3]
+                        suffix = clean_assigned[-4:]
                         masked_pattern = f"{prefix}.*{suffix}"
                         
                         if re.search(masked_pattern, sms_text) or (prefix in sms_text and suffix in sms_text):
