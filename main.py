@@ -29,8 +29,8 @@ BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 FIREBASE_KEY = os.getenv("FIREBASE_KEY_PATH", "firebase_key.json")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
-REQUIRED_CHANNEL = -1004360371933  # Your private channel ID[cite: 1]
-PRIVATE_CHANNEL_LINK = "https://t.me/+lBxStthVL9JmMDY0"  #[cite: 1]
+REQUIRED_CHANNEL = -1004360371933  # Your private channel ID
+PRIVATE_CHANNEL_LINK = "https://t.me/+lBxStthVL9JmMDY0"
 
 if not BOT_TOKEN:
     raise ValueError("❌ TELEGRAM_BOT_TOKEN is missing in your .env file!")
@@ -40,18 +40,24 @@ logging.basicConfig(
     level=logging.INFO
 )
 
-# Robust Firebase Initialization Fix
+# Bulletproof Firebase Initialization Fix
 if not firebase_admin._apps:
     firebase_json_env = os.getenv("FIREBASE_KEY_JSON")
     database_url = 'https://anstansnumberbot-default-rtdb.firebaseio.com/'
     
     try:
         if firebase_json_env:
-            # Clean up potential escaped newlines or quotes if pasted raw in environment variables
-            if firebase_json_env.startswith("'") and firebase_json_env.endswith("'"):
-                firebase_json_env = firebase_json_env[1:-1]
+            cleaned_json = firebase_json_env.strip()
+            # Strip surrounding quotes if pasted with them
+            if (cleaned_json.startswith("'") and cleaned_json.endswith("'")) or \
+               (cleaned_json.startswith('"') and cleaned_json.endswith('"')):
+                cleaned_json = cleaned_json[1:-1].strip()
             
-            cred_dict = json.loads(firebase_json_env)
+            # Handle literal escaped newlines common in cloud environment variable panels
+            if '\\n' in cleaned_json and '\n' not in cleaned_json:
+                cleaned_json = cleaned_json.replace('\\n', '\n')
+            
+            cred_dict = json.loads(cleaned_json)
             cred = credentials.Certificate(cred_dict)
             firebase_admin.initialize_app(cred, {'databaseURL': database_url})
             logging.info("Firebase Realtime Database connected successfully via FIREBASE_KEY_JSON environment variable.")
@@ -62,7 +68,7 @@ if not firebase_admin._apps:
         else:
             logging.error("❌ CRITICAL: No Firebase credentials found via FIREBASE_KEY_JSON or file path!")
     except Exception as e:
-        logging.error(f"Failed to initialize Firebase app: {e}")
+        logging.error(f"❌ Failed to initialize Firebase app: {e}", exc_info=True)
 
 app = FastAPI(title="SMS OTP Router & Telegram Bot")
 telegram_app = ApplicationBuilder().token(BOT_TOKEN).build()
