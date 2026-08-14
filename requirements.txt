@@ -1,6 +1,8 @@
+fastapi
+uvicorn
 python-telegram-bot
-requests
 firebase-admin
+requests
 urllib3
 beautifulsoup4
 pyotp
