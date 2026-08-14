@@ -1,6 +1,7 @@
 import os
 import logging
 import re
+import json
 import asyncio
 from dotenv import load_dotenv
 
@@ -39,15 +40,27 @@ logging.basicConfig(
     level=logging.INFO
 )
 
+# Firebase Initialization (Supports Render Environment Variable & Local File)
 if not firebase_admin._apps:
-    if os.path.exists(FIREBASE_KEY):
+    firebase_json_env = os.getenv("FIREBASE_KEY_JSON")
+    if firebase_json_env:
+        try:
+            cred_dict = json.loads(firebase_json_env)
+            cred = credentials.Certificate(cred_dict)
+            firebase_admin.initialize_app(cred, {
+                'databaseURL': 'https://anstansnumberbot-default-rtdb.firebaseio.com/'
+            })
+            logging.info("Firebase Realtime Database connected successfully via environment variable.")
+        except Exception as e:
+            logging.error(f"Failed to initialize Firebase from environment variable: {e}")
+    elif os.path.exists(FIREBASE_KEY):
         cred = credentials.Certificate(FIREBASE_KEY)
         firebase_admin.initialize_app(cred, {
             'databaseURL': 'https://anstansnumberbot-default-rtdb.firebaseio.com/'
         })
-        logging.info("Firebase Realtime Database connected successfully.")
+        logging.info("Firebase Realtime Database connected successfully from file.")
     else:
-        logging.warning("⚠️ firebase_key.json not found! Running without persistent DB.")
+        logging.warning("⚠️ Firebase credentials not found! Running without persistent DB.")
 
 app = FastAPI(title="SMS OTP Router & Telegram Bot")
 telegram_app = ApplicationBuilder().token(BOT_TOKEN).build()
@@ -134,8 +147,6 @@ def find_user_by_phone(sms_text: str) -> tuple[str | None, str | None, dict | No
                 for assigned_phone in phones:
                     clean_assigned = re.sub(r'\D', '', assigned_phone)
                     clean_sms = re.sub(r'\D', '', sms_text)
-                    
-                    print(f"DEBUG: Checking SMS text: '{sms_text}' against assigned phone: '{assigned_phone}'")
                     
                     # 1. Direct full match
                     if clean_assigned and (assigned_phone in sms_text or clean_assigned in clean_sms):
@@ -360,7 +371,6 @@ async def handle_incoming_message(update: Update, context: ContextTypes.DEFAULT_
         return
 
     text = message.text
-    print(f"DEBUG [Universal Handler]: Captured incoming text -> '{text}'")
 
     if update.effective_chat.type == "private" and update.effective_user:
         user_id = update.effective_user.id
@@ -488,10 +498,8 @@ async def handle_incoming_message(update: Update, context: ContextTypes.DEFAULT_
             return
 
     target_user_id, phone_matched, rental_data = find_user_by_phone(text)
-    print(f"DEBUG [Database Search Result]: Target User -> {target_user_id}, Matched Phone -> {phone_matched}")
 
     if target_user_id and rental_data:
-        # Improved OTP extraction: Look specifically for keywords or hash symbols preceding codes instead of first numbers
         code_match = re.search(r'(?:code|pin|otp|is your)[:\s#]*(\d{4,8})', text, re.IGNORECASE)
         if not code_match:
             code_match = re.search(r'#\s*(\d{4,8})\b', text)
@@ -516,7 +524,6 @@ async def handle_incoming_message(update: Update, context: ContextTypes.DEFAULT_
             text=invoice_msg,
             parse_mode="Markdown"
         )
-        print(f"✅ Success! Invoice sent to user ID {target_user_id}")
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
